@@ -15,8 +15,31 @@ class ValueIteration(Planner):
         """[DP-6] V <- optimality_backup(mdp, V). Return ||V_new - V_old||_inf.
 
         If the change is below eps, ||V - V*||_inf <= eps * gamma / (1 - gamma).
+
+        RETURN: float -> delta
         """
-        raise NotImplementedError
+        v_new = np.zeros_like(self.V)
+
+        for state in range(self.mdp.n_states):
+            if self.mdp.terminal[state]:
+                continue
+            
+            best_q = -np.inf
+            for action in range(self.mdp.n_actions):
+                q_value = 0.0
+                for next_state in range(self.mdp.n_states):
+                    transition_prob = self.mdp.P[state, action, next_state]
+                    reward = self.mdp.R[state, action]
+                    q_value += transition_prob * (reward + self.mdp.gamma * self.V[next_state])
+
+                best_q = max(best_q, q_value)
+
+            v_new[state] = best_q
+
+        delta = np.max(np.abs(v_new - self.V))
+        self.V = v_new
+
+        return float(delta)
 
     def policy(self) -> np.ndarray:
         return greedy_policy(self.mdp, self.V)
