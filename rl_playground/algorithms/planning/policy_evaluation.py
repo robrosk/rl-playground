@@ -20,4 +20,27 @@ class PolicyEvaluation(Planner):
     def sweep(self) -> float:
         """[DP-2] V <- expectation_backup(mdp, V, pi) (synchronous: compute all of the new V
         from the old one). Return ||V_new - V_old||_inf. Converges to V^pi."""
-        raise NotImplementedError
+
+
+        v_new = np.zeros_like(self.V)
+
+        for state in range(self.mdp.n_states):
+            if self.mdp.terminal[state]:
+                continue
+            
+            cumulative_q = 0.0
+            for action in range(self.mdp.n_actions):
+                q_value = 0.0
+                for next_state in range(self.mdp.n_states):
+                    transition_prob = self.mdp.P[state, action, next_state]
+                    reward = self.mdp.R[state, action]
+                    q_value += transition_prob * (reward + self.mdp.gamma * self.V[next_state])
+
+                cumulative_q += self.pi[state, action] * q_value
+
+            v_new[state] = cumulative_q
+
+        delta = np.max(np.abs(v_new - self.V))
+        self.V = v_new
+
+        return float(delta)
