@@ -35,9 +35,14 @@ def optimality_backup(mdp: TabularMDP, V: np.ndarray) -> np.ndarray:
 
 
 def greedy_policy(mdp: TabularMDP, V: np.ndarray) -> np.ndarray:
-    """[DP-4] One-hot [S, A] policy that picks argmax_a Q(s, a) in every state.
+    """[DP-4] Policy Improvement: return the one-hot [S, A] greedy policy for value function V.
 
-    Ties go to the lowest action index, so runs are deterministic and policy iteration can
-    tell when the policy stopped changing.
+    In every state s, picks the action maximizing the one-step lookahead:
+
+        pi'(s) = argmax_a [ R(s, a) + gamma * sum_{s'} P(s' | s, a) V(s') ]
+
+    By the Policy Improvement Theorem, if V = V^pi then V^{pi'} >= V^pi in every state,
+    with strict improvement unless pi is already optimal. Ties go to the lowest action
+    index so runs are deterministic and Policy Iteration can reliably detect stability.
     """
     raise NotImplementedError

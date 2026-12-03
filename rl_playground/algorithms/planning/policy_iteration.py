@@ -19,7 +19,15 @@ class PolicyIteration(Planner):
         self.stable = False
 
     def _evaluate(self) -> float:
-        """Evaluate self.pi until convergence. Return ||V_after_eval - V_before||_inf."""
+        """Run iterative Policy Evaluation on the current policy self.pi until convergence.
+
+        Warm-starts from the current self.V (which speeds up later rounds because V^pi
+        usually changes little between consecutive policies) and sweeps until the largest
+        state change falls below ``self.config.eval_tol``.
+
+        Returns:
+            ||V_after_eval - V_before||_inf across this evaluation phase.
+        """
         v_before = self.V.copy()
         evaluator = PolicyEvaluation(self.mdp, self.config, pi=self.pi)
         evaluator.V = self.V.copy()
@@ -29,7 +37,18 @@ class PolicyIteration(Planner):
         return float(np.max(np.abs(self.V - v_before)))
 
     def _improve(self) -> bool:
-        """Make self.pi greedy with respect to self.V. Return True if it changed."""
+        """Run one Policy Improvement step: make self.pi greedy with respect to self.V.
+
+        For each non-terminal state, computes Q(s, a) for every action using the current
+        value function and picks the maximizing action (ties go to the lowest index). By the
+        Policy Improvement Theorem, acting greedily with respect to V^pi produces a policy
+        that is at least as good as pi in every state, and strictly better unless pi is
+        already optimal.
+
+        Returns:
+            True if the policy changed in any state (incrementing ``self.improvements``),
+            False if the policy is already greedy and therefore optimal.
+        """
         pi_new = np.zeros_like(self.pi)
         for state in range(self.mdp.n_states):
             if self.mdp.terminal[state]:
@@ -56,16 +75,19 @@ class PolicyIteration(Planner):
         return changed
 
     def sweep(self) -> float:
-        """[DP-5] One evaluate-and-improve round.
+        """[DP-5] Perform one Policy Iteration round: Policy Evaluation then Policy Improvement.
 
-        1. Evaluate: repeat [DP-1] until ||change||_inf < config.eval_tol.
-        2. Improve: pi_new = greedy_policy(mdp, V) [DP-4]. Count it in ``self.improvements``
-           if it differs from pi.
-        3. If pi did not change, set ``self.stable`` and return 0.0, which ends the run.
-        Otherwise return ||V_after_eval - V_before||_inf.
+        Policy iteration alternates between two steps until the policy stops changing:
+          1. Evaluate [DP-1]: compute V^pi for the current policy until ||delta||_inf < eval_tol.
+          2. Improve [DP-4]: replace pi with the greedy policy for V^pi.
 
-        The policy improvement theorem says each round's V^pi is at least the last, so this
-        ends in finitely many rounds on a finite MDP.
+        Each improvement is guaranteed to be strictly better until convergence. Because a
+        finite MDP has only finitely many deterministic policies, this process terminates in
+        a finite (often very small) number of rounds at an optimal policy pi* and V*.
+
+        Returns:
+            0.0 once the policy is stable (setting ``self.stable = True`` to stop the runner);
+            otherwise ||V_after_eval - V_before||_inf.
         """
         v_diff = self._evaluate()
 
