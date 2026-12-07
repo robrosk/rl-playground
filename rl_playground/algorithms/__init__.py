@@ -12,6 +12,8 @@ _PATHS = {
     "value_iteration": "planning.value_iteration:ValueIteration",
     "modified_policy_iteration": "planning.modified_pi:ModifiedPolicyIteration",
     # tabular learning from samples
+    "bandit": "tabular.bandit:BanditLearner",
+    "ucb_bandit": "tabular.bandit:UCBBanditLearner",
     "mc_control": "tabular.mc_control:MCControl",
     "td0": "tabular.td0:TD0",
     "sarsa": "tabular.sarsa:SARSA",

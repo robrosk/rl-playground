@@ -26,6 +26,20 @@ class PlanningConfig:
 
 
 @dataclass(frozen=True)
+class BanditConfig:
+    epsilon: float = 0.1
+    alpha: Optional[float] = None  # None -> sample-average 1 / N(a); float -> constant step size
+    init_q: float = 0.0  # initial Q(a) estimates (set > 0 for optimistic initial values)
+
+
+@dataclass(frozen=True)
+class UCBBanditConfig:
+    c: float = 2.0  # exploration weight in Q(a) + c * sqrt(ln(t) / N(a))
+    alpha: Optional[float] = None  # None -> sample-average 1 / N(a); float -> constant step size
+    init_q: float = 0.0
+
+
+@dataclass(frozen=True)
 class TabularConfig:
     gamma: float = 0.99
     alpha: float = 0.1
@@ -99,6 +113,8 @@ CONFIGS = {
     "policy_iteration": PlanningConfig,
     "value_iteration": PlanningConfig,
     "modified_policy_iteration": PlanningConfig,
+    "bandit": BanditConfig,
+    "ucb_bandit": UCBBanditConfig,
     "mc_control": MCConfig,
     "td0": TabularConfig,
     "sarsa": TabularConfig,

@@ -15,6 +15,8 @@ ENVS.add("frozen_lake", "rl_playground.envs.frozen_lake:FrozenLake")
 ENVS.add("frozen_lake_det", "rl_playground.envs.frozen_lake:deterministic_frozen_lake")
 ENVS.add("frozen_lake_8x8", "rl_playground.envs.frozen_lake:frozen_lake_8x8")
 ENVS.add("gridworld", "rl_playground.envs.gridworld:GridWorld")
+ENVS.add("bandit", "rl_playground.envs.bandit:KArmedBandit")
+ENVS.add("nonstationary_bandit", "rl_playground.envs.bandit:NonStationaryBandit")
 catalog.register(ENVS)
 
 MULTI_AGENT_ENVS = Registry("multi-agent env")
