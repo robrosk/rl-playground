@@ -15,8 +15,8 @@ import webbrowser
 
 import numpy as np
 
-from rl_playground.algorithms.tabular.bandit import BanditLearner, UCBBanditLearner
-from rl_playground.core.config import BanditConfig, UCBBanditConfig
+from rl_playground.algorithms.tabular.bandit import BanditLearner, GradientBanditLearner, UCBBanditLearner
+from rl_playground.core.config import BanditConfig, GradientBanditConfig, UCBBanditConfig
 from rl_playground.core.types import Batch, Transition
 from rl_playground.envs.bandit import KArmedBandit, NonStationaryBandit
 
@@ -60,6 +60,8 @@ def _build_agent_specs(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         specs.append({"label": label, "kind": "eps", "param": eps, "alpha": alpha, "init_q": init_q})
     for c_val in cfg["ucb_cs"]:
         specs.append({"label": f"UCB (c={c_val:g})", "kind": "ucb", "param": c_val, "alpha": alpha, "init_q": init_q})
+    for g_alpha in cfg.get("grad_alphas", []):
+        specs.append({"label": f"Grad (α={g_alpha:g})", "kind": "grad", "param": g_alpha, "alpha": g_alpha, "init_q": 0.0})
     if not specs:
         specs.append({"label": "ε=0.1", "kind": "eps", "param": 0.1, "alpha": alpha, "init_q": init_q})
     for i, spec in enumerate(specs):
@@ -73,6 +75,13 @@ def _make_learner(spec: dict[str, Any], env: KArmedBandit, seed: int):
             env.observation_space,
             env.action_space,
             UCBBanditConfig(c=spec["param"], alpha=spec["alpha"], init_q=spec["init_q"]),
+            seed=seed,
+        )
+    if spec["kind"] == "grad":
+        return GradientBanditLearner(
+            env.observation_space,
+            env.action_space,
+            GradientBanditConfig(alpha=spec["param"], use_baseline=True),
             seed=seed,
         )
     return BanditLearner(
@@ -109,6 +118,7 @@ class BanditSession:
             "init_q": 0.0,
             "epsilons": [0.0, 0.01, 0.1],
             "ucb_cs": [2.0],
+            "grad_alphas": [],
             "seed": 0,
         }
         self.reset(self.cfg)
@@ -239,12 +249,15 @@ class BanditSession:
 
         agents_payload = []
         for spec, learner, stats in zip(self.specs, self.learners, self.agent_stats):
+            is_grad = isinstance(learner, GradientBanditLearner)
             ucb = _ucb_scores(learner) if isinstance(learner, UCBBanditLearner) else None
+            probs = learner.policy.probs(learner.preferences).tolist() if is_grad else None
             agents_payload.append({
                 "label": spec["label"],
                 "kind": spec["kind"],
                 "color": spec["color"],
-                "q": learner.q.tolist(),
+                "q": learner.preferences.tolist() if is_grad else learner.q.tolist(),
+                "probs": probs,
                 "counts": learner.counts.tolist(),
                 "ucb": ucb,
                 "last_action": stats["last_action"],
@@ -421,6 +434,9 @@ HTML = r"""<!DOCTYPE html>
       <label>UCB c values
         <input id="ucbInput" type="text" class="wide" style="width:105px" value="2.0" />
       </label>
+      <label>Gradient α values
+        <input id="gradInput" type="text" class="wide" style="width:105px" placeholder="e.g. 0.1, 0.4" value="" />
+      </label>
       <label>Seed
         <input id="seedInput" type="number" value="0" style="width:70px" />
       </label>
@@ -524,6 +540,7 @@ function readConfig() {
     init_q: Number(document.getElementById("initQInput").value),
     epsilons: document.getElementById("epsInput").value,
     ucb_cs: document.getElementById("ucbInput").value,
+    grad_alphas: document.getElementById("gradInput").value,
     seed: Number(document.getElementById("seedInput").value),
   };
 }
@@ -895,6 +912,7 @@ def make_handler(session: BanditSession):
                     "init_q": float(body.get("init_q", 0.0)),
                     "epsilons": _parse_float_list(body.get("epsilons", [0.0, 0.01, 0.1])),
                     "ucb_cs": _parse_float_list(body.get("ucb_cs", [2.0])),
+                    "grad_alphas": _parse_float_list(body.get("grad_alphas", [])),
                     "seed": int(body.get("seed", 0)),
                 }
                 self._send_json(session.reset(overrides))

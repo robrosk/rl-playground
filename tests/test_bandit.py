@@ -8,9 +8,9 @@ NotImplementedError until you implement it.
 import numpy as np
 import pytest
 
-from rl_playground.algorithms.tabular.bandit import BanditLearner, UCBBanditLearner
+from rl_playground.algorithms.tabular.bandit import BanditLearner, GradientBanditLearner, UCBBanditLearner
 from rl_playground.build import build_runner
-from rl_playground.core.config import BanditConfig, RunConfig, UCBBanditConfig
+from rl_playground.core.config import BanditConfig, GradientBanditConfig, RunConfig, UCBBanditConfig
 from rl_playground.core.types import Batch, Transition
 from rl_playground.envs.bandit import KArmedBandit, NonStationaryBandit, bernoulli_arm
 from rl_playground.envs.base import Discrete
@@ -74,6 +74,7 @@ def test_bandit_registered_and_wired_in_factory():
     assert isinstance(build_runner(RunConfig("bandit", env="bandit"), callbacks=[]), OffPolicyTrainer)
     assert isinstance(build_runner(RunConfig("bandit", env="nonstationary_bandit"), callbacks=[]), OffPolicyTrainer)
     assert isinstance(build_runner(RunConfig("ucb_bandit", env="bandit"), callbacks=[]), OffPolicyTrainer)
+    assert isinstance(build_runner(RunConfig("gradient_bandit", env="bandit"), callbacks=[]), OffPolicyTrainer)
 
 
 def test_nonstationary_bandit_drifts_means_and_updates_optimal():
@@ -99,8 +100,12 @@ def test_bandit_learner_act_greedy_and_explore():
     ucb.q[:] = [0.5, 2.0, 1.0]
     assert ucb.act(0, explore=False).action == 1
 
+    grad = GradientBanditLearner(Discrete(1), Discrete(3), GradientBanditConfig(alpha=0.1), seed=0)
+    grad.preferences[:] = [-1.0, 3.0, 0.5]
+    assert grad.act(0, explore=False).action == 1
 
-# --- your stubs (implement BanditLearner.update and ucb_action) ----------------------
+
+# --- your stubs (implement BanditLearner.update, ucb_action, GradientBanditLearner.update) ---
 
 
 def test_bandit_sample_average_update():
@@ -170,6 +175,47 @@ def test_ucb_respects_action_mask():
 def test_ucb_bandit_learns_optimal_arm_end_to_end():
     env = KArmedBandit(means=[0.0, 0.5, 2.0, 1.0], stds=0.1)
     learner = UCBBanditLearner(env.observation_space, env.action_space, UCBBanditConfig(c=2.0), seed=0)
+    obs, _ = env.reset(seed=0)
+    for _ in range(300):
+        action = learner.act(obs).action
+        res = env.step(action)
+        learner.update(_batch((action, res.reward)))
+    assert learner.act(obs, explore=False).action == 2
+
+
+def test_gradient_bandit_update_without_baseline():
+    learner = GradientBanditLearner(
+        Discrete(1), Discrete(4), GradientBanditConfig(alpha=0.5, use_baseline=False), seed=0
+    )
+    # Initial H = [0, 0, 0, 0] -> probs = [0.25, 0.25, 0.25, 0.25]
+    # Take action 1 with reward 2.0, baseline = 0.0:
+    # H[1] += 0.5 * 2.0 * (1 - 0.25) = +0.75
+    # H[others] -= 0.5 * 2.0 * 0.25 = -0.25
+    learner.update(_batch((1, 2.0)))
+    assert learner.counts.tolist() == [0, 1, 0, 0]
+    np.testing.assert_allclose(learner.preferences, [-0.25, 0.75, -0.25, -0.25])
+    assert learner.preferences.sum() == pytest.approx(0.0)
+
+
+def test_gradient_bandit_update_with_baseline():
+    learner = GradientBanditLearner(
+        Discrete(1), Discrete(2), GradientBanditConfig(alpha=0.5, use_baseline=True), seed=0
+    )
+    # Step 1: (0, 2.0) -> avg_reward becomes 2.0 -> (r - baseline) = 0 -> H stays [0, 0]
+    # Step 2: (1, 6.0) -> avg_reward becomes 4.0 -> (r - baseline) = +2.0, probs = [0.5, 0.5]
+    #   H[1] += 0.5 * 2.0 * 0.5 = +0.5; H[0] -= 0.5 * 2.0 * 0.5 = -0.5
+    metrics = learner.update(_batch((0, 2.0), (1, 6.0)))
+    assert learner.counts.tolist() == [1, 1]
+    assert metrics["baseline"] == pytest.approx(4.0)
+    np.testing.assert_allclose(learner.preferences, [-0.5, 0.5])
+
+
+def test_gradient_bandit_learns_optimal_arm_end_to_end():
+    # Shifted positive rewards (like Sutton & Barto Fig. 2.5) where baseline shines
+    env = KArmedBandit(means=[4.0, 4.5, 6.0, 5.0], stds=0.1)
+    learner = GradientBanditLearner(
+        env.observation_space, env.action_space, GradientBanditConfig(alpha=0.4, use_baseline=True), seed=0
+    )
     obs, _ = env.reset(seed=0)
     for _ in range(300):
         action = learner.act(obs).action

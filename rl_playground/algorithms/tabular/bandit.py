@@ -13,6 +13,7 @@ from rl_playground.core.types import ActionOut, Batch, Metrics
 from rl_playground.policies.epsilon_greedy import EpsilonGreedy
 from rl_playground.policies.greedy import greedy_action
 from rl_playground.policies.schedules import Constant
+from rl_playground.policies.softmax import Softmax
 from rl_playground.policies.ucb import ucb_action
 
 
@@ -88,3 +89,74 @@ class UCBBanditLearner(BanditLearner):
         self.steps += 1
         action = ucb_action(self.q, self.counts, self.steps, self.config.c, mask)
         return ActionOut(action)
+
+
+class GradientBanditLearner(Learner):
+    """Gradient Bandit algorithm with softmax action preferences (Sutton & Barto, Sec. 2.8).
+
+    Learns numerical preferences ``H(a)`` (not action values ``Q(a)``) and selects actions
+    according to ``pi(a) = exp(H(a)) / sum_b exp(H(b))`` via ``Softmax(temperature=1.0)``.
+    """
+
+    family = "off_policy"
+    tabular = True
+
+    def __init__(self, obs_space, action_space, config, seed: int = 0):
+        self.config = config
+        self.n_actions = action_space.n
+        self.preferences = np.zeros(self.n_actions, dtype=np.float64)
+        self.counts = np.zeros(self.n_actions, dtype=np.int64)
+        self.policy = Softmax(temperature=1.0, seed=seed)
+        self.avg_reward = 0.0
+        self.n_updates = 0
+        self.steps = 0
+
+    def act(self, obs=0, explore: bool = True, mask=None) -> ActionOut:
+        if not explore:
+            return ActionOut(greedy_action(self.preferences, mask))
+        action = self.policy.act(self.preferences, self.steps, mask)
+        self.steps += 1
+        return ActionOut(action)
+
+    def update(self, batch: Batch) -> Metrics:
+        """Stochastic gradient ascent on preferences ``H`` for each ``(a, r)`` in ``batch``.
+
+        For each transition ``(a, r)`` in order:
+        1. Increment ``self.counts[a]`` and ``self.n_updates`` by 1.
+        2. Update the running mean reward (including ``r``):
+           ``self.avg_reward += (r - self.avg_reward) / self.n_updates``
+           Set ``baseline = self.avg_reward`` if ``self.config.use_baseline`` else ``0.0``.
+        3. Compute current softmax probabilities:
+           ``probs = self.policy.probs(self.preferences)``
+        4. Update preferences with step size ``alpha = self.config.alpha``:
+           - For the chosen action ``a``: ``H[a] += alpha * (r - baseline) * (1.0 - probs[a])``
+           - For all other actions ``b != a``: ``H[b] -= alpha * (r - baseline) * probs[b]``
+           (Tip: ``one_hot - probs`` updates all arms in one vectorized line!)
+
+        Return ``{"baseline": float(self.avg_reward)}``.
+        """
+
+        for a, r in zip(batch.actions, batch.rewards):
+            self.counts[a] += 1
+            self.n_updates += 1
+
+            # update average reward
+            self.avg_reward += (r - self.avg_reward) / self.n_updates
+            baseline = self.avg_reward if self.config.use_baseline else 0.0
+
+            # compute current softmax probabilities
+            probs = self.policy.probs(self.preferences)
+
+            # update preferences
+            one_hot = np.zeros(self.n_actions, dtype=np.float64)
+            one_hot[a] = 1.0
+            self.preferences += self.config.alpha * (r - baseline) * (one_hot - probs)
+
+        return {"baseline": float(self.avg_reward)}
+
+    def state_dict(self) -> dict:
+        return {
+            "H": self.preferences.copy(),
+            "N": self.counts.copy(),
+            "baseline": float(self.avg_reward),
+        }

@@ -19,8 +19,8 @@ from typing import Callable, Optional, Sequence
 
 import numpy as np
 
-from rl_playground.algorithms.tabular.bandit import BanditLearner, UCBBanditLearner
-from rl_playground.core.config import BanditConfig, UCBBanditConfig
+from rl_playground.algorithms.tabular.bandit import BanditLearner, GradientBanditLearner, UCBBanditLearner
+from rl_playground.core.config import BanditConfig, GradientBanditConfig, UCBBanditConfig
 from rl_playground.core.types import Batch, Transition
 from rl_playground.envs.bandit import KArmedBandit, NonStationaryBandit
 
@@ -28,9 +28,11 @@ from rl_playground.envs.bandit import KArmedBandit, NonStationaryBandit
 def _build_agents(
     epsilons: Sequence[float],
     ucb_cs: Sequence[float],
+    grad_alphas: Sequence[float],
     *,
     alpha: Optional[float],
     init_q: float,
+    use_baseline: bool,
 ) -> list[tuple[str, Callable]]:
     agents: list[tuple[str, Callable]] = []
     for eps in epsilons:
@@ -41,6 +43,11 @@ def _build_agents(
         label = f"UCB (c={c_val:g})"
         cfg = UCBBanditConfig(c=c_val, alpha=alpha, init_q=init_q)
         agents.append((label, lambda o, a, seed, c=cfg: UCBBanditLearner(o, a, c, seed=seed)))
+    for g_alpha in grad_alphas:
+        suffix = "" if use_baseline else ", no-base"
+        label = f"Grad (α={g_alpha:g}{suffix})"
+        cfg = GradientBanditConfig(alpha=g_alpha, use_baseline=use_baseline)
+        agents.append((label, lambda o, a, seed, c=cfg: GradientBanditLearner(o, a, c, seed=seed)))
     return agents
 
 
@@ -48,18 +55,22 @@ def run_experiment(
     epsilons: Sequence[float],
     *,
     ucb_cs: Sequence[float] = (),
+    grad_alphas: Sequence[float] = (),
     k: int = 10,
     means: Optional[Sequence[float]] = None,
     stds: Sequence[float] | float = 1.0,
     drift: float = 0.0,
     alpha: Optional[float] = None,
     init_q: float = 0.0,
+    use_baseline: bool = True,
     steps: int = 1000,
     runs: int = 200,
     seed: int = 0,
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
     """Run ``runs`` independent bandit tasks for each agent and average reward & % optimal."""
-    agents = _build_agents(epsilons, ucb_cs, alpha=alpha, init_q=init_q)
+    agents = _build_agents(
+        epsilons, ucb_cs, grad_alphas, alpha=alpha, init_q=init_q, use_baseline=use_baseline
+    )
     avg_rewards = {label: np.zeros(steps, dtype=np.float64) for label, _ in agents}
     pct_optimal = {label: np.zeros(steps, dtype=np.float64) for label, _ in agents}
 
@@ -153,6 +164,8 @@ def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--epsilons", type=float, nargs="*", default=[0.0, 0.01, 0.1])
     parser.add_argument("--ucb", type=float, nargs="*", default=[], metavar="C", help="UCB c values to compare")
+    parser.add_argument("--grad", type=float, nargs="*", default=[], metavar="ALPHA", help="Gradient Bandit alphas")
+    parser.add_argument("--no-baseline", action="store_true", help="disable reward baseline for Gradient Bandit")
     parser.add_argument("--k", type=int, default=10, help="number of arms (ignored if --means is set)")
     parser.add_argument("--means", type=float, nargs="+", default=None, help="explicit true arm means")
     parser.add_argument("--stds", type=float, nargs="+", default=[1.0], help="scalar or per-arm reward std")
@@ -169,12 +182,14 @@ def main(argv=None) -> None:
     avg_rewards, pct_optimal = run_experiment(
         args.epsilons,
         ucb_cs=args.ucb,
+        grad_alphas=args.grad,
         k=args.k,
         means=args.means,
         stds=stds,
         drift=args.drift,
         alpha=args.alpha,
         init_q=args.init_q,
+        use_baseline=not args.no_baseline,
         steps=args.steps,
         runs=args.runs,
         seed=args.seed,

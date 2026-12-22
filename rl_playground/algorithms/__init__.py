@@ -14,6 +14,7 @@ _PATHS = {
     # tabular learning from samples
     "bandit": "tabular.bandit:BanditLearner",
     "ucb_bandit": "tabular.bandit:UCBBanditLearner",
+    "gradient_bandit": "tabular.bandit:GradientBanditLearner",
     "mc_control": "tabular.mc_control:MCControl",
     "td0": "tabular.td0:TD0",
     "sarsa": "tabular.sarsa:SARSA",

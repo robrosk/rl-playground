@@ -40,6 +40,12 @@ class UCBBanditConfig:
 
 
 @dataclass(frozen=True)
+class GradientBanditConfig:
+    alpha: float = 0.1  # preference step size
+    use_baseline: bool = True  # subtract running average reward R_bar_t
+
+
+@dataclass(frozen=True)
 class TabularConfig:
     gamma: float = 0.99
     alpha: float = 0.1
@@ -115,6 +121,7 @@ CONFIGS = {
     "modified_policy_iteration": PlanningConfig,
     "bandit": BanditConfig,
     "ucb_bandit": UCBBanditConfig,
+    "gradient_bandit": GradientBanditConfig,
     "mc_control": MCConfig,
     "td0": TabularConfig,
     "sarsa": TabularConfig,
