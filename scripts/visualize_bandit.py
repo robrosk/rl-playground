@@ -400,7 +400,7 @@ HTML = r"""<!DOCTYPE html>
   <header>
     <div>
       <h1>k-Armed Bandit Studio</h1>
-      <p class="subtitle">Inspect true arm reward distributions q*(a) ± σ, live agent estimates Q(a), UCB bounds, and drift in stationary vs. non-stationary bandits.</p>
+      <p class="subtitle">Inspect true arm reward distributions q*(a) ± σ, live agent estimates Q(a), UCB bounds, gradient-bandit policies π(a), and drift in stationary vs. non-stationary bandits.</p>
     </div>
     <span id="envBadge" class="pill">Stationary</span>
   </header>
@@ -463,7 +463,7 @@ HTML = r"""<!DOCTYPE html>
       <div class="card-head">
         <div>
           <h2>Environment &amp; Agent Estimates</h2>
-          <div class="muted">Shaded band = true q*(a) ± 1σ · Thick bar = true q*(a) · Diamond = agent Q(a) · Cap = UCB bound</div>
+          <div class="muted" id="armsLegend"></div>
         </div>
         <div id="agentTabs" class="agent-tabs"></div>
       </div>
@@ -555,15 +555,20 @@ function el(tag, attrs = {}, text = null) {
 function renderArms() {
   const svg = document.getElementById("armsSvg");
   svg.innerHTML = "";
-  const W = 740, H = 310, padL = 46, padR = 16, padT = 22, padB = 52;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-
   const agent = state.agents[Math.min(selectedAgent, state.agents.length - 1)];
+  // Gradient agents learn preferences H(a), which are not on the reward scale, so show π(a) instead.
+  const isGrad = agent.probs !== null;
+  const W = 740, H = 310, padL = 46, padR = isGrad ? 44 : 16, padT = 22, padB = 52;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  document.getElementById("armsLegend").textContent =
+    "Shaded band = true q*(a) ± 1σ · Thick bar = true q*(a) · " +
+    (isGrad ? "Column = policy π(a), right axis" : "Diamond = agent Q(a) · Cap = UCB bound");
+
   const k = state.k;
   const means = state.means;
   const stds = state.stds;
 
-  const vals = [...means, ...agent.q];
+  const vals = isGrad ? [...means] : [...means, ...agent.q];
   for (let a = 0; a < k; a++) {
     vals.push(means[a] + stds[a], means[a] - stds[a]);
     if (agent.ucb && agent.ucb[a] !== null && isFinite(agent.ucb[a])) vals.push(agent.ucb[a]);
@@ -581,6 +586,9 @@ function renderArms() {
     const y = yOf(v);
     svg.appendChild(el("line", { x1: padL, x2: W - padR, y1: y, y2: y, stroke: "#e5edf5", "stroke-width": 1 }));
     svg.appendChild(el("text", { x: padL - 6, y: y + 4, "text-anchor": "end", "font-size": 10.5, fill: "#64748b" }, v.toFixed(1)));
+    if (isGrad) {
+      svg.appendChild(el("text", { x: W - padR + 6, y: y + 4, "font-size": 10.5, fill: agent.color }, `${i * 25}%`));
+    }
   }
   if (yMin < 0 && yMax > 0) {
     svg.appendChild(el("line", { x1: padL, x2: W - padR, y1: yOf(0), y2: yOf(0), stroke: "#b7c9dc", "stroke-dasharray": "4,3" }));
@@ -600,6 +608,19 @@ function renderArms() {
         x: padL + slotW * a + 3, y: padT, width: slotW - 6, height: plotH,
         rx: 6, fill: "#fff7ed", stroke: "#fdba74", "stroke-width": 1
       }));
+    }
+
+    // Gradient agent policy π(a), 0-100% of plot height
+    if (isGrad) {
+      const piH = agent.probs[a] * plotH;
+      const piW = slotW * 0.76;
+      svg.appendChild(el("rect", {
+        x: cx - piW / 2, y: padT + plotH - piH, width: piW, height: piH,
+        fill: agent.color, opacity: 0.3
+      }));
+      svg.appendChild(el("text", {
+        x: cx, y: padT - 7, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: agent.color
+      }, `${(100 * agent.probs[a]).toFixed(1)}%`));
     }
 
     // True reward distribution q*(a) +/- 1 std
@@ -638,11 +659,13 @@ function renderArms() {
     }
 
     // Agent Q(a) diamond
-    const yQ = yOf(agent.q[a]);
-    svg.appendChild(el("polygon", {
-      points: `${cx},${yQ - 6} ${cx + 6},${yQ} ${cx},${yQ + 6} ${cx - 6},${yQ}`,
-      fill: agent.color, stroke: "#fff", "stroke-width": 1.3
-    }));
+    if (!isGrad) {
+      const yQ = yOf(agent.q[a]);
+      svg.appendChild(el("polygon", {
+        points: `${cx},${yQ - 6} ${cx + 6},${yQ} ${cx},${yQ + 6} ${cx - 6},${yQ}`,
+        fill: agent.color, stroke: "#fff", "stroke-width": 1.3
+      }));
+    }
 
     // Last observed reward dot
     if (isLast && agent.last_reward !== null) {
