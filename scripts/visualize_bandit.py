@@ -21,13 +21,14 @@ from rl_playground.core.types import Batch, Transition
 from rl_playground.envs.bandit import KArmedBandit, NonStationaryBandit
 
 
-AGENT_PALETTE = [
-    "#0d2538",  # greedy
-    "#0066cc",  # eps=0.01
-    "#e87a1e",  # eps=0.1
-    "#137a4b",  # UCB
-    "#8b3dff",  # extra 1
-    "#c92a5b",  # extra 2
+# 20 colors chosen to maximize the smallest pairwise OKLab distance, skipping
+# near-black and too-pale shades.
+# Ordered so the earliest entries differ most. Shared by agents and arms.
+PALETTE = [
+    "#2d69ff", "#ff0f00", "#00c300", "#4b4b00", "#ff00ff",
+    "#690087", "#f09600", "#b487ff", "#96001e", "#0000d2",
+    "#a5692d", "#00871e", "#a500ff", "#87b496", "#d20087",
+    "#ff78a5", "#004b78", "#0087a5", "#00b4ff", "#875aa5",
 ]
 
 
@@ -65,7 +66,7 @@ def _build_agent_specs(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     if not specs:
         specs.append({"label": "ε=0.1", "kind": "eps", "param": 0.1, "alpha": alpha, "init_q": init_q})
     for i, spec in enumerate(specs):
-        spec["color"] = AGENT_PALETTE[i % len(AGENT_PALETTE)]
+        spec["color"] = PALETTE[i % len(PALETTE)]
     return specs
 
 
@@ -508,11 +509,7 @@ HTML = r"""<!DOCTYPE html>
 </div>
 
 <script>
-const ARM_COLORS = [
-  "#0066cc","#e87a1e","#137a4b","#8b3dff","#c92a5b",
-  "#0891b2","#b45309","#4f46e5","#be123c","#3f6212",
-  "#0284c7","#9333ea","#ea580c","#0f766e","#64748b","#a16207"
-];
+const ARM_COLORS = __PALETTE__;
 
 let state = null;
 let selectedAgent = 0;
@@ -909,7 +906,7 @@ def make_handler(session: BanditSession):
 
         def do_GET(self) -> None:
             if self.path == "/" or self.path.startswith("/?"):
-                body = HTML.encode("utf-8")
+                body = HTML.replace("__PALETTE__", json.dumps(PALETTE)).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
